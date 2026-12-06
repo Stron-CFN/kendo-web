@@ -666,7 +666,7 @@ function apiCheckAttachment(base64, fileName, mimeType, token) {
         if (m) {
           const j = JSON.parse(m[0]);
           engine = 'gemini:' + models[mi];
-          if (j.dangerous) { score = Math.max(score, Number(j.score || 70)); }
+          if (j.dangerous) { const aiScore = Number(j.score); score = Math.max(score, isNaN(aiScore) ? 70 : aiScore); }
           (j.reasons || []).forEach(function (r) { reasons.push(String(r)); });
         } else {
           aiError = 'no-json / ' + models[mi] + ' / ' + String(text).slice(0, 120);
@@ -1200,6 +1200,8 @@ function annualMemberPromotion() {
   let promoted = 0, graduated = 0, skipped = 0;
   accounts.forEach(a => {
     if (!a || a.isAdvisor || a.isMaker || a.role === '顧問' || a.role === '作成者') { skipped++; return; }
+    // 退部・停止などの非在籍アカウントは進級対象外（運用としては退部者はアカウント削除が基本）。
+    if (String(a.status || 'active') !== 'active') { skipped++; return; }
     if (String(a.grade || '') === '卒業' || String(a.status || 'active') === 'graduated') { skipped++; return; }
     if (String(a.lastPromotedYear || '') === year) { skipped++; return; }
     const g = gradeNumberServer_(a.grade);
@@ -1542,6 +1544,17 @@ function dataForSession_(session) {
   const data = readAllData_();
   // 既読記録は専用APIでのみ扱い、一般ユーザーの全データ同期には含めない。
   delete data.system_notice_reads;
+  // 機微情報（パスワードハッシュ込みバックアップ）・監査ログ・大容量データは全員同期に乗せない（専用API経由でのみ取得）。
+  delete data.system_audit_log;
+  delete data.system_accounts_pre_reset;
+  Object.keys(data).forEach(k => { if (/^accounts_backup_\d*$/.test(k)) delete data[k]; });
+  // ペンディングコード本体（HTML全文）は配布せず、停止時間帯（自動リロード用）の情報だけ配る。
+  if (data.system_pending_code) {
+    try {
+      const pc = JSON.parse(data.system_pending_code);
+      data.system_pending_code = JSON.stringify({ startAt: (pc && pc.startAt) || '', endAt: (pc && pc.endAt) || '' });
+    } catch (e) { delete data.system_pending_code; }
+  }
   if (data.system_accounts) {
     try {
       const accounts = JSON.parse(data.system_accounts);
@@ -1586,7 +1599,12 @@ function requireSession_(token) {
   if (!token) return null;
   const raw = CacheService.getScriptCache().get(CONFIG.SESSION_PREFIX + String(token));
   if (!raw) return null;
-  try { return JSON.parse(raw); } catch (e) { return null; }
+  try {
+    const session = JSON.parse(raw);
+    // スライディング有効期限：アクセスのたびに6時間へ延長（サイトを閉じて再訪してもログインを維持）
+    try { CacheService.getScriptCache().put(CONFIG.SESSION_PREFIX + String(token), raw, CONFIG.SESSION_SECONDS); } catch (e2) {}
+    return session;
+  } catch (e) { return null; }
 }
 
 /**
