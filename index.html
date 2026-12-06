@@ -67,6 +67,10 @@
         .modal-overlay { position: fixed; top: 0; left: 0; width: 100vw; height: 100vh; background-color: rgba(0,0,0,0.6); z-index: 2000; display: none; align-items: center; justify-content: center; padding: 15px; }
         .modal-card { width: 100%; max-width: 520px; border: 2px solid #000; padding: 20px; background-color: #ffffff; box-shadow: 4px 4px 0px #000; position: relative; border-radius: 8px; max-height: 90vh; overflow-y: auto; }
         .modal-card h2 { text-align: center; margin-top: 0; border-bottom: 2px solid #000; padding-bottom: 10px; font-size: 1.2rem; }
+        /* 管理者ツール類はログイン後に全画面表示 */
+        #admin-advisor-overlay .modal-card, #admin-captain-overlay .modal-card, #admin-vice-overlay .modal-card, #admin-maker-overlay .modal-card, #dev-tool-overlay .modal-card { width: 100vw !important; height: 100vh !important; max-width: none !important; max-height: none !important; border-radius: 0 !important; }
+        /* 専用ID・パスワード入力モーダルは常に最前面 */
+        #admin-auth-overlay { z-index: 10000; }
         .close-overlay-btn { position: absolute; top: 10px; right: 10px; background: none; border: none; font-size: 1.4rem; font-weight: bold; cursor: pointer; padding: 5px 10px; }
 
         #sidebar-overlay { position: fixed; top: 60px; left: 0; width: 100vw; height: calc(100vh - 60px); background: rgba(0,0,0,0.4); z-index: 999; display: none; }
@@ -6200,6 +6204,8 @@ function attendanceDateKeyOf_(d) {
                 type === 'accounting' ? (isMakerUser || currentUser.isTreasurer === true || currentUser.role === '\u4f1a\u8a08') : isMakerUser;
             if (!allowed) return alert('この機能を利用する権限がありません。');
             // 入室前の専用ID・パスワード認証（30分間有効）
+            // 作成者ツールは「管理者ツール（作成者）」→「作成者ツール」の2段階ログイン
+            if (type === 'maker-dev' && !hasAdminToolAccess('maker-admin')) { requestAdminToolAccess('maker-admin', 'maker-dev'); return; }
             if (!hasAdminToolAccess(type)) { requestAdminToolAccess(type); return; }
             if (type === 'advisor') {
                 populateAdvisorUserDeleteSelect();
@@ -6247,7 +6253,7 @@ function attendanceDateKeyOf_(d) {
             advisor: { key: 'advisor', label: '👨‍🏫 顧問ツール' },
             vice: { key: 'vice', label: '🎖 管理者ツール（副将）' },
             'maker-admin': { key: 'maker', label: '🛡 管理者ツール（作成者）' },
-            'maker-dev': { key: 'maker', label: '🛠 作成者ツール' }
+            'maker-dev': { key: 'maker-dev', label: '🛠 作成者ツール' }
         };
         function adminToolKeyOf(type) { return (ADMIN_TOOL_META[type] || { key: type }).key; }
         function hasAdminToolAccess(type) {
@@ -6258,8 +6264,10 @@ function attendanceDateKeyOf_(d) {
             } catch (e) { return false; }
         }
         let ADMIN_GATE_PENDING = null;
-        function requestAdminToolAccess(type) {
+        let ADMIN_GATE_NEXT = null;
+        function requestAdminToolAccess(type, nextType) {
             ADMIN_GATE_PENDING = type;
+            ADMIN_GATE_NEXT = nextType || null;
             const meta = ADMIN_TOOL_META[type] || { label: '管理者ツール' };
             const title = document.getElementById('admin-auth-title');
             if (title) title.innerText = '🔐 ' + meta.label + ' の認証';
@@ -6268,7 +6276,7 @@ function attendanceDateKeyOf_(d) {
             if (idEl) { idEl.value = ''; idEl.placeholder = '専用IDを入力'; }
             if (passEl) passEl.value = '';
             const overlay = document.getElementById('admin-auth-overlay');
-            if (overlay) overlay.style.display = 'flex';
+            if (overlay) { overlay.style.zIndex = 10000; overlay.style.display = 'flex'; }
         }
         async function processAdminAuth() {
             const type = ADMIN_GATE_PENDING;
@@ -6288,6 +6296,8 @@ function attendanceDateKeyOf_(d) {
                 closeAdminAuthModal();
                 ADMIN_GATE_PENDING = null;
                 if (passEl) passEl.value = '';
+                const nextGate = ADMIN_GATE_NEXT; ADMIN_GATE_NEXT = null;
+                if (nextGate) { requestAdminToolAccess(nextGate); return; }
                 openAdminToolDirect(type);
             } catch (e) {
                 alert('認証できませんでした: ' + (e.message || e));

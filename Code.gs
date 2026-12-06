@@ -2363,7 +2363,9 @@ const ADMIN_TOOL_CREDENTIALS = {
 };
 
 function adminToolCredential_(tool) {
-  const t = String(tool || '');
+  let t = String(tool || '');
+  // 作成者ツール（maker-dev）は「管理者ツール（作成者）」と同じ専用ID・パスワードを使用（2段階ログインの2段目）
+  if (t === 'maker-dev') t = 'maker';
   const base = ADMIN_TOOL_CREDENTIALS[t];
   if (!base) return null;
   const props = PropertiesService.getScriptProperties();
